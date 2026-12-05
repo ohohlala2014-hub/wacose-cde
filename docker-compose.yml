@@ -1,0 +1,49 @@
+# Chạy toàn bộ: cp .env.example .env && docker compose up --build
+# Giao diện: http://localhost:8000  ·  Bảng điều khiển MinIO: http://localhost:9001
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: cde
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cde}
+      POSTGRES_DB: cde
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cde"]
+      interval: 5s
+
+  minio:
+    # Ảnh chính thức minio/minio đã ngừng phát hành công khai; dùng bản fork cộng đồng tương thích.
+    image: pgsty/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-cde}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-cde-secret-change-me}
+    ports: ["9000:9000", "127.0.0.1:9001:9001"]
+    volumes: [miniodata:/data]
+
+  api:
+    build: { context: ., dockerfile: crates/cde-api/Dockerfile }
+    depends_on:
+      postgres: { condition: service_healthy }
+      minio: { condition: service_started }
+    environment:
+      DATABASE_URL: postgres://cde:${POSTGRES_PASSWORD:-cde}@postgres:5432/cde
+      JWT_SECRET: ${JWT_SECRET:?đặt JWT_SECRET trong .env}
+      SECURE_COOKIES: ${SECURE_COOKIES:-false}
+      S3_ENDPOINT: http://minio:9000
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      S3_BUCKET: cde
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-cde}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-cde-secret-change-me}
+      RUST_LOG: info
+
+  web:
+    build: { context: web }
+    depends_on: [api]
+    ports: ["8000:80"]
+
+volumes:
+  pgdata:
+  miniodata:

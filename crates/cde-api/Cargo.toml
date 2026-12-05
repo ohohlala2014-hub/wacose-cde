@@ -1,0 +1,29 @@
+[package]
+name = "cde-api"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+cde-domain.workspace = true
+cde-db.workspace = true
+cde-storage.workspace = true
+axum.workspace = true
+axum-extra.workspace = true
+argon2.workspace = true
+jsonwebtoken.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
+http-body-util.workspace = true
