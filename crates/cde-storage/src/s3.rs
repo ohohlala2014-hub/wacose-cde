@@ -16,10 +16,13 @@ pub struct S3Config {
     pub bucket: String,
     pub access_key: String,
     pub secret_key: String,
+    /// Địa chỉ kho mà trình duyệt nhìn thấy, nếu khác `endpoint` (ví dụ MinIO sau proxy).
+    pub public_endpoint: Option<String>,
 }
 
 pub struct S3Store {
     client: Client,
+    presign_client: Client,
     bucket: String,
 }
 
@@ -29,9 +32,22 @@ fn err(e: impl std::fmt::Display) -> StorageError {
 
 impl S3Store {
     pub fn new(cfg: &S3Config) -> Self {
+        let client = Self::client(cfg, &cfg.endpoint);
+        let presign_client = match &cfg.public_endpoint {
+            Some(p) => Self::client(cfg, p),
+            None => client.clone(),
+        };
+        Self {
+            client,
+            presign_client,
+            bucket: cfg.bucket.clone(),
+        }
+    }
+
+    fn client(cfg: &S3Config, endpoint: &str) -> Client {
         let conf = aws_sdk_s3::Config::builder()
             .behavior_version_latest()
-            .endpoint_url(&cfg.endpoint)
+            .endpoint_url(endpoint)
             .region(Region::new(cfg.region.clone()))
             .credentials_provider(Credentials::new(
                 &cfg.access_key,
@@ -42,10 +58,7 @@ impl S3Store {
             ))
             .force_path_style(true)
             .build();
-        Self {
-            client: Client::from_conf(conf),
-            bucket: cfg.bucket.clone(),
-        }
+        Client::from_conf(conf)
     }
 
     /// Tạo bucket nếu chưa có (dùng khi khởi động với MinIO).
@@ -78,7 +91,7 @@ fn presign_cfg(ttl: Duration) -> Result<PresigningConfig, StorageError> {
 impl ObjectStore for S3Store {
     async fn presign_put(&self, key: &str, ttl: Duration) -> Result<Url, StorageError> {
         let req = self
-            .client
+            .presign_client
             .put_object()
             .bucket(&self.bucket)
             .key(key)
@@ -95,7 +108,7 @@ impl ObjectStore for S3Store {
         ttl: Duration,
     ) -> Result<Url, StorageError> {
         let req = self
-            .client
+            .presign_client
             .get_object()
             .bucket(&self.bucket)
             .key(key)

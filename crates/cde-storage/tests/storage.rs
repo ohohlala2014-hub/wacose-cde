@@ -47,6 +47,7 @@ async fn s3_store_against_minio() {
         bucket: env("S3_BUCKET", "cde-test"),
         access_key: env("S3_ACCESS_KEY", "cde"),
         secret_key: env("S3_SECRET_KEY", "cde-secret-change-me"),
+        public_endpoint: None,
     });
     s.ensure_bucket().await.unwrap();
     let key = format!("test/{}", Uuid::new_v4());

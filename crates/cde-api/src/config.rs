@@ -32,6 +32,7 @@ impl Config {
                 bucket: opt("S3_BUCKET", "cde"),
                 access_key: req("S3_ACCESS_KEY")?,
                 secret_key: req("S3_SECRET_KEY")?,
+                public_endpoint: std::env::var("S3_PUBLIC_ENDPOINT").ok(),
             },
         })
     }
