@@ -11,7 +11,7 @@ type Props = {
 };
 
 const SHARE_CODES = ["S1", "S2", "S3", "S4"];
-const PUBLISH_CODES = ["A1", "A2", "A3", "A4", "A5", "B1", "B2", "B3", "B4", "B5"];
+const PUBLISH_CODES = [1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => [`A${n}`]).concat([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `B${n}`));
 
 export default function VersionTable({ versions, role, downloadUrl, onTransition }: Props) {
   const { t } = useT();

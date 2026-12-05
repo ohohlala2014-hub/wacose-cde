@@ -83,3 +83,16 @@ pub async fn list_in_folder(
     .fetch_all(pool)
     .await?)
 }
+
+/// Chuyển hồ sơ sang thư mục khác nếu nó chưa có phiên bản nào hoàn tất; trả về hồ sơ sau cùng.
+pub async fn move_if_empty(pool: &PgPool, id: Uuid, folder_id: Uuid) -> DbResult<Container> {
+    sqlx::query(
+        "UPDATE containers SET folder_id = $2 WHERE id = $1
+         AND NOT EXISTS (SELECT 1 FROM versions v WHERE v.container_id = $1 AND v.status = 'ready')",
+    )
+    .bind(id)
+    .bind(folder_id)
+    .execute(pool)
+    .await?;
+    get(pool, id).await?.ok_or(crate::DbError::NotFound)
+}

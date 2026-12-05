@@ -149,7 +149,7 @@ impl T {
         let b = self
             .post(
                 &format!("/api/projects/{pid}/uploads"),
-                json!({"folder_id": fid, "document_name": name, "original_filename": filename}),
+                json!({"folder_id": fid, "document_name": name, "original_filename": filename, "size_bytes": data.len()}),
                 cookie,
             )
             .await;
@@ -157,7 +157,8 @@ impl T {
         let vid = b.body["version_id"].as_str().unwrap();
         let url = b.body["upload_url"].as_str().unwrap();
         let key = url.strip_prefix("memory://store/").unwrap();
-        self.store.put(key, data.to_vec());
+        self.store
+            .put(key.split('?').next().unwrap(), data.to_vec());
         let c = self
             .post(&format!("/api/versions/{vid}/complete"), json!({}), cookie)
             .await;

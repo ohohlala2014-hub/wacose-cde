@@ -146,3 +146,57 @@ async fn share_publish_archive(db: PgPool) {
         StatusCode::FORBIDDEN
     );
 }
+
+#[sqlx::test(migrator = "cde_db::MIGRATOR")]
+async fn new_wip_does_not_block_publishing_and_c_codes_never_repeat(db: PgPool) {
+    let t = T::new(db);
+    let (admin, _) = t.user("an@wacose.vn", "An", None).await;
+    let (pid, fid) = t.project(&admin).await;
+    let v = t.upload(&admin, &pid, &fid, NAME, "a.pdf", b"abc").await;
+    let s = t
+        .post(
+            &format!("/api/versions/{}/transition", v["id"].as_str().unwrap()),
+            json!({"to": "shared", "suitability": "S2"}),
+            &admin,
+        )
+        .await;
+    // một bản WIP mới đến trong lúc chờ phát hành
+    let w = t.upload(&admin, &pid, &fid, NAME, "a.pdf", b"abcd").await;
+    assert_eq!(w["revision"], "P02.02");
+    let p1 = t
+        .post(
+            &format!(
+                "/api/versions/{}/transition",
+                s.body["id"].as_str().unwrap()
+            ),
+            json!({"to": "published", "suitability": "A1"}),
+            &admin,
+        )
+        .await;
+    assert_eq!(
+        (p1.status, p1.body["revision"].as_str()),
+        (StatusCode::CREATED, Some("C01"))
+    );
+    // vòng thứ hai
+    let w2 = t.upload(&admin, &pid, &fid, NAME, "a.pdf", b"abcde").await;
+    assert_eq!(w2["revision"], "P03.01");
+    let s2 = t
+        .post(
+            &format!("/api/versions/{}/transition", w2["id"].as_str().unwrap()),
+            json!({"to": "shared", "suitability": "S3"}),
+            &admin,
+        )
+        .await;
+    assert_eq!(s2.body["revision"], "P04.01");
+    let p2 = t
+        .post(
+            &format!(
+                "/api/versions/{}/transition",
+                s2.body["id"].as_str().unwrap()
+            ),
+            json!({"to": "published", "suitability": "A2"}),
+            &admin,
+        )
+        .await;
+    assert_eq!(p2.body["revision"], "C02");
+}

@@ -34,8 +34,8 @@ fn url(key: &str, extra: &[(&str, String)]) -> Url {
 
 #[async_trait]
 impl ObjectStore for MemoryStore {
-    async fn presign_put(&self, key: &str, _ttl: Duration) -> Result<Url, StorageError> {
-        Ok(url(key, &[]))
+    async fn presign_put(&self, key: &str, _ttl: Duration, size: u64) -> Result<Url, StorageError> {
+        Ok(url(key, &[("content-length", size.to_string())]))
     }
     async fn presign_get(
         &self,
@@ -55,6 +55,19 @@ impl ObjectStore for MemoryStore {
         Ok(self.objects.lock().unwrap().get(key).map(|d| ObjectMeta {
             size: d.len() as u64,
         }))
+    }
+    async fn copy(&self, from: &str, to: &str) -> Result<(), StorageError> {
+        let mut objects = self.objects.lock().unwrap();
+        let data = objects
+            .get(from)
+            .cloned()
+            .ok_or_else(|| StorageError::Backend(format!("không có {from}")))?;
+        objects.insert(to.to_string(), data);
+        Ok(())
+    }
+    async fn delete(&self, key: &str) -> Result<(), StorageError> {
+        self.objects.lock().unwrap().remove(key);
+        Ok(())
     }
     async fn sha256(&self, key: &str) -> Result<String, StorageError> {
         let objects = self.objects.lock().unwrap();

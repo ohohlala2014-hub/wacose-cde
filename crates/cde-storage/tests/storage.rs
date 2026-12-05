@@ -52,7 +52,7 @@ async fn s3_store_against_minio() {
     s.ensure_bucket().await.unwrap();
     let key = format!("test/{}", Uuid::new_v4());
     assert_eq!(s.head(&key).await.unwrap(), None);
-    let put = s.presign_put(&key, DEFAULT_TTL).await.unwrap();
+    let put = s.presign_put(&key, DEFAULT_TTL, 3).await.unwrap();
     let status = std::process::Command::new("curl")
         .args(["-sf", "-X", "PUT", "--data-binary", "abc", put.as_str()])
         .status()

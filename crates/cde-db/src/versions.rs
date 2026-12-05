@@ -1,4 +1,4 @@
-use cde_domain::{check_transition, next_revision, DomainError, Revision, State};
+use cde_domain::{check_transition, next_revision, DomainError, Revision, RevisionHistory, State};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::{PgConnection, PgPool};
@@ -84,6 +84,41 @@ async fn latest_ready_conn(
     .await?)
 }
 
+struct History {
+    revs: RevisionHistory,
+    max_seq: i32,
+    /// Phiên bản sơ bộ có mã lớn nhất, ví dụ P02.03.
+    max_preliminary: Option<Revision>,
+}
+
+async fn history(conn: &mut PgConnection, container_id: Uuid) -> DbResult<History> {
+    let rows: Vec<(Option<String>, Option<i32>)> = sqlx::query_as(
+        "SELECT revision, seq FROM versions WHERE container_id = $1 AND status = 'ready'",
+    )
+    .bind(container_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut revs = Vec::with_capacity(rows.len());
+    let mut max_seq = 0;
+    let mut max_preliminary: Option<(u16, u16)> = None;
+    for (r, seq) in rows {
+        if let Some(r) = r {
+            let r: Revision = r.parse()?;
+            if let Revision::Preliminary { major, minor } = r {
+                max_preliminary = max_preliminary.max(Some((major, minor)));
+            }
+            revs.push(r);
+        }
+        max_seq = max_seq.max(seq.unwrap_or(0));
+    }
+    Ok(History {
+        revs: RevisionHistory::from_revisions(&revs),
+        max_seq,
+        max_preliminary: max_preliminary
+            .map(|(major, minor)| Revision::Preliminary { major, minor }),
+    })
+}
+
 fn parse_rev(v: &Version) -> DbResult<Revision> {
     Ok(v.revision.as_deref().unwrap_or_default().parse()?)
 }
@@ -112,13 +147,17 @@ pub async fn mark_ready(
         return Ok(pending);
     }
     let latest = latest_ready_conn(&mut tx, pending.container_id).await?;
-    let (rev, seq) = match &latest {
-        Some(l) => (
-            next_revision(Some(&parse_rev(l)?), State::Wip),
-            l.seq.unwrap_or(0) + 1,
-        ),
-        None => (next_revision(None, State::Wip), 1),
+    let h = history(&mut tx, pending.container_id).await?;
+    // Sau khi phát hành (mã C) thì mở số chính mới; nếu không, tăng số phụ của mã sơ bộ lớn nhất.
+    let prev = match &latest {
+        Some(l) => match parse_rev(l)? {
+            c @ Revision::Contractual { .. } => Some(c),
+            p => h.max_preliminary.clone().or(Some(p)),
+        },
+        None => None,
     };
+    let rev = next_revision(prev.as_ref(), State::Wip, h.revs);
+    let seq = h.max_seq + 1;
     let v = sqlx::query_as::<_, Version>(
         "UPDATE versions SET status = 'ready', seq = $2, revision = $3, sha256 = $4, size_bytes = $5, ready_at = now()
          WHERE id = $1 RETURNING *",
@@ -135,7 +174,10 @@ pub async fn mark_ready(
 }
 
 /// Chuyển trạng thái: tạo phiên bản mới dùng lại file của phiên bản `from_id`.
-/// Phiên bản cũ giữ nguyên. Chỉ được chuyển từ phiên bản mới nhất.
+/// Phiên bản cũ giữ nguyên.
+/// - Từ WIP, hoặc trả về WIP: phải là phiên bản mới nhất của hồ sơ.
+/// - Từ Chia sẻ/Phát hành sang Phát hành/Lưu trữ: phải là phiên bản mới nhất ngoài khu vực WIP,
+///   để một bản WIP mới đang làm không chặn việc phát hành bản đã chia sẻ.
 pub async fn transition(
     pool: &PgPool,
     from_id: Uuid,
@@ -151,9 +193,18 @@ pub async fn transition(
             .await?
             .ok_or(DbError::NotFound)?;
     lock_container(&mut tx, from.container_id).await?;
-    let latest = latest_ready_conn(&mut tx, from.container_id)
+    let latest = if from.state() == State::Wip || to == State::Wip {
+        latest_ready_conn(&mut tx, from.container_id).await?
+    } else {
+        sqlx::query_as::<_, Version>(
+            "SELECT * FROM versions WHERE container_id = $1 AND status = 'ready' AND state <> 'wip'
+             ORDER BY seq DESC LIMIT 1",
+        )
+        .bind(from.container_id)
+        .fetch_optional(&mut *tx)
         .await?
-        .ok_or(DbError::NotFound)?;
+    }
+    .ok_or(DbError::NotFound)?;
     if latest.id != from.id {
         return Err(DomainError::NotLatestVersion.into());
     }
@@ -164,7 +215,8 @@ pub async fn transition(
         suitability
     };
     check_transition(from.state(), to, suitability)?;
-    let rev = next_revision(Some(&parse_rev(&from)?), to);
+    let h = history(&mut tx, from.container_id).await?;
+    let rev = next_revision(Some(&parse_rev(&from)?), to, h.revs);
     let v = sqlx::query_as::<_, Version>(
         "INSERT INTO versions (id, container_id, seq, revision, state, suitability, status, object_key,
                                original_filename, sha256, size_bytes, created_by, ready_at)
@@ -172,7 +224,7 @@ pub async fn transition(
     )
     .bind(Uuid::new_v4())
     .bind(from.container_id)
-    .bind(from.seq.unwrap_or(0) + 1)
+    .bind(h.max_seq + 1)
     .bind(rev.to_string())
     .bind(to.as_str())
     .bind(suitability)

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { api, can, type AuditEntry, type ContainerSummary, type Folder, type Project, type Version } from "../api";
+import { api, ApiError, can, type AuditEntry, type ContainerSummary, type Folder, type Project, type Version } from "../api";
 import AuditLog from "../components/AuditLog";
 import DocumentTable from "../components/DocumentTable";
 import FolderTree from "../components/FolderTree";
@@ -22,19 +22,31 @@ export default function ProjectPage() {
   const [versions, setVersions] = useState<Version[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [tab, setTab] = useState<Tab>("docs");
+  const [error, setError] = useState("");
+  const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : t("error.generic"));
   const role = project?.my_role;
 
   useEffect(() => {
-    api.project(id).then(setProject);
-    api.folders(id).then(setFolders);
+    api.project(id).then(setProject).catch(fail);
+    api.folders(id).then(setFolders).catch(fail);
   }, [id]);
-  const loadDocs = useCallback(() => { if (folder) api.containers(folder).then(setDocs); }, [folder]);
-  const loadVersions = useCallback(() => { if (container) api.versions(container).then(setVersions); }, [container]);
+  const loadDocs = useCallback(() => {
+    if (!folder) return;
+    let live = true;
+    api.containers(folder).then((d) => { if (live) setDocs(d); }).catch(fail);
+    return () => { live = false; };
+  }, [folder]);
+  const loadVersions = useCallback(() => {
+    if (!container) return;
+    let live = true; // bỏ kết quả cũ khi người dùng đã chọn hồ sơ khác
+    api.versions(container).then((v) => { if (live) setVersions(v); }).catch(fail);
+    return () => { live = false; };
+  }, [container]);
   useEffect(loadDocs, [loadDocs]);
   useEffect(loadVersions, [loadVersions]);
-  useEffect(() => { if (tab === "audit") api.audit(id).then(setAudit); }, [tab, id]);
+  useEffect(() => { if (tab === "audit") api.audit(id).then(setAudit).catch(fail); }, [tab, id]);
 
-  if (!project) return null;
+  if (!project) return <div className="page">{error && <div className="card field-error">{error}</div>}</div>;
   return (
     <div className="page">
       <h2 style={{ color: "var(--navy)" }}>{project.code} · {project.name}</h2>

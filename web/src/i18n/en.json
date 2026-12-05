@@ -17,6 +17,7 @@
   "projects.empty": "You are not a member of any project yet.",
   "folders.title": "Folders",
   "folders.new": "New folder",
+  "folders.root": "At top level",
   "folders.add": "Add",
   "folders.pick": "Pick a folder to see its documents.",
   "docs.name": "Document name",

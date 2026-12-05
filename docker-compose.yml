@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: cde
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cde}
       POSTGRES_DB: cde
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U cde"]
@@ -19,7 +19,7 @@ services:
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY:-cde}
       MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-cde-secret-change-me}
-    ports: ["9000:9000", "9001:9001"]
+    ports: ["9000:9000", "127.0.0.1:9001:9001"]
     volumes: [miniodata:/data]
 
   api:

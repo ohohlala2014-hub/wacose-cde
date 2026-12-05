@@ -24,7 +24,7 @@ pub async fn create(
     Json(req): Json<CreateReq>,
 ) -> ApiResult<(StatusCode, Json<Project>)> {
     let code = req.code.trim().to_uppercase();
-    let scheme = NamingScheme::iso19650_default();
+    let mut scheme = NamingScheme::iso19650_default();
     if !regex_like_code(&code) {
         return Err(ApiError::invalid(
             "invalid_code",
@@ -34,6 +34,8 @@ pub async fn create(
     if req.name.trim().is_empty() {
         return Err(ApiError::invalid("invalid_name", "Vui lòng nhập tên dự án"));
     }
+    // Trường "dự án" trong tên hồ sơ phải đúng mã của dự án này.
+    scheme.fields[0].allowed = Some(vec![code.clone()]);
     let p = projects::create(&st.db, &code, &req.name, &scheme, user.id).await?;
     cde_db::audit::append(
         &st.db,

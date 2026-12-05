@@ -17,6 +17,7 @@
   "projects.empty": "Bạn chưa tham gia dự án nào.",
   "folders.title": "Thư mục",
   "folders.new": "Thư mục mới",
+  "folders.root": "Ở cấp gốc",
   "folders.add": "Thêm",
   "folders.pick": "Chọn một thư mục để xem hồ sơ.",
   "docs.name": "Tên hồ sơ",

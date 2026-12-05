@@ -8,5 +8,5 @@ pub mod role;
 pub use error::DomainError;
 pub use lifecycle::{check_transition, suitability_valid, State};
 pub use naming::{DocumentName, NamingField, NamingScheme};
-pub use revision::{next_revision, Revision};
+pub use revision::{next_revision, Revision, RevisionHistory};
 pub use role::{role_allows, Action, Role};

@@ -7,7 +7,7 @@ use cde_db::users::{self, User};
 use serde::Deserialize;
 
 use crate::auth::{
-    hash_password, issue_token, verify_password, CurrentUser, COOKIE, SESSION_HOURS,
+    dummy_verify, hash_password, issue_token, verify_password, CurrentUser, COOKIE, SESSION_HOURS,
 };
 use crate::authz::require_system_admin;
 use crate::error::{ApiError, ApiResult};
@@ -66,6 +66,9 @@ pub async fn login(
     Json(req): Json<LoginReq>,
 ) -> ApiResult<(CookieJar, Json<User>)> {
     let u = users::find_by_email(&st.db, &req.email).await?;
+    if u.is_none() {
+        dummy_verify(&req.password);
+    }
     let u = match u {
         Some(u) if verify_password(&req.password, &u.password_hash) => u,
         _ => {
@@ -108,7 +111,14 @@ pub async fn me(State(st): State<AppState>, user: CurrentUser) -> ApiResult<Json
 /// Danh sách người dùng để thêm vào dự án.
 pub async fn list_users(
     State(st): State<AppState>,
-    _user: CurrentUser,
+    user: CurrentUser,
 ) -> ApiResult<Json<Vec<User>>> {
+    // Chỉ quản trị hệ thống hoặc quản trị một dự án được xem danh bạ người dùng.
+    let me = users::get(&st.db, user.id)
+        .await?
+        .ok_or_else(ApiError::unauthorized)?;
+    if !me.is_admin && !cde_db::projects::is_admin_anywhere(&st.db, user.id).await? {
+        return Err(ApiError::forbidden());
+    }
     Ok(Json(users::list(&st.db).await?))
 }

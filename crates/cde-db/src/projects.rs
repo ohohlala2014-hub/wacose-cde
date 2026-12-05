@@ -123,3 +123,12 @@ pub async fn members(pool: &PgPool, project_id: Uuid) -> DbResult<Vec<Member>> {
     .fetch_all(pool)
     .await?)
 }
+
+pub async fn is_admin_anywhere(pool: &PgPool, user_id: Uuid) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM project_members WHERE user_id = $1 AND role = 'admin')",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await?)
+}

@@ -26,6 +26,8 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
+    // Phiên đăng nhập hết hạn: quay về trang đăng nhập.
+    if (res.status === 401 && path !== "/api/me" && path !== "/api/auth/login") window.location.assign("/");
     const e = await res.json().catch(() => ({}));
     throw new ApiError(res.status, e.code ?? "error", e.message ?? res.statusText, e.field);
   }
@@ -57,7 +59,7 @@ export const api = {
   /** Tải lên ba bước: xin đường dẫn, PUT file thẳng lên kho, báo hoàn tất. */
   async upload(pid: string, folder_id: string, document_name: string, file: File): Promise<Version> {
     const b = await req<{ version_id: string; upload_url: string }>("POST", `/api/projects/${pid}/uploads`, {
-      folder_id, document_name, original_filename: file.name,
+      folder_id, document_name, original_filename: file.name, size_bytes: file.size,
     });
     const put = await fetch(b.upload_url, { method: "PUT", body: file });
     if (!put.ok) throw new ApiError(put.status, "storage", "Không tải được file lên kho");

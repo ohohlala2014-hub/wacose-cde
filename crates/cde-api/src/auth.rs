@@ -28,6 +28,13 @@ pub fn hash_password(pw: &str) -> String {
         .to_string()
 }
 
+/// Băm giả dùng khi email không tồn tại, để thời gian phản hồi không lộ email nào đã đăng ký.
+pub fn dummy_verify(pw: &str) {
+    static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let h = DUMMY.get_or_init(|| hash_password("dummy-password-for-timing"));
+    let _ = verify_password(pw, h);
+}
+
 pub fn verify_password(pw: &str, hash: &str) -> bool {
     PasswordHash::new(hash)
         .map(|h| Argon2::default().verify_password(pw.as_bytes(), &h).is_ok())

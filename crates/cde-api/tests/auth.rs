@@ -97,3 +97,15 @@ async fn removed_member_is_rejected_immediately(db: PgPool) {
         StatusCode::FORBIDDEN
     );
 }
+
+#[sqlx::test(migrator = "cde_db::MIGRATOR")]
+async fn user_directory_is_for_admins(db: PgPool) {
+    let t = T::new(db);
+    let (admin, _) = t.user("an@wacose.vn", "An", None).await;
+    let (bcookie, _) = t.user("b@x.vn", "Bình", Some(&admin)).await;
+    assert_eq!(t.get("/api/users", &admin).await.status, StatusCode::OK);
+    assert_eq!(
+        t.get("/api/users", &bcookie).await.status,
+        StatusCode::FORBIDDEN
+    );
+}

@@ -12,6 +12,7 @@ export default function UploadForm({ onUpload }: Props) {
   const [nameError, setNameError] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+  const [inputKey, setInputKey] = useState(0);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -21,6 +22,7 @@ export default function UploadForm({ onUpload }: Props) {
       const v = await onUpload(name.trim(), file);
       setDone(t("upload.done", { rev: v.revision }));
       setFile(null);
+      setInputKey((k) => k + 1);
     } catch (err) {
       if (err instanceof ApiError && err.code === "invalid_name") setNameError(err.message);
       else setError(err instanceof ApiError ? err.message : t("error.generic"));
@@ -41,7 +43,7 @@ export default function UploadForm({ onUpload }: Props) {
         </label>
         <label>
           {t("upload.file")}
-          <input aria-label={t("upload.file")} type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} required />
+          <input key={inputKey} aria-label={t("upload.file")} type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} required />
         </label>
         <button type="submit" disabled={busy || !file}>{busy ? t("upload.progress") : t("upload.submit")}</button>
       </div>

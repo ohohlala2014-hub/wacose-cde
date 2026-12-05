@@ -12,6 +12,7 @@ type Props = {
 export default function FolderTree({ folders, selected, onSelect, onCreate }: Props) {
   const { t } = useT();
   const [name, setName] = useState("");
+  const [atRoot, setAtRoot] = useState(false);
   const children = (parent: string | null): Folder[] => folders.filter((f) => f.parent_id === parent);
   const render = (parent: string | null, depth: number): React.ReactNode =>
     children(parent).map((f) => (
@@ -26,7 +27,7 @@ export default function FolderTree({ folders, selected, onSelect, onCreate }: Pr
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!onCreate || !name.trim()) return;
-    await onCreate(name, selected ?? null);
+    await onCreate(name, atRoot ? null : selected ?? null);
     setName("");
   }
 
@@ -38,6 +39,12 @@ export default function FolderTree({ folders, selected, onSelect, onCreate }: Pr
         <form className="row" onSubmit={submit} style={{ marginTop: 12 }}>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("folders.new")} style={{ flex: 1, minWidth: 0 }} />
           <button type="submit">{t("folders.add")}</button>
+          {selected && (
+            <label style={{ flexDirection: "row", display: "flex", gap: 4, alignItems: "center" }}>
+              <input type="checkbox" checked={atRoot} onChange={(e) => setAtRoot(e.target.checked)} />
+              {t("folders.root")}
+            </label>
+          )}
         </form>
       )}
     </div>

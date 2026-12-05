@@ -5,7 +5,7 @@ use axum::Json;
 use cde_db::versions::{self, NewUpload, Version};
 use cde_db::{containers, folders, projects};
 use cde_domain::{role_allows, Action, Role, State as DocState};
-use cde_storage::{version_key, DEFAULT_TTL};
+use cde_storage::{staging_key, version_key, DEFAULT_TTL};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -23,6 +23,8 @@ pub struct BeginReq {
     pub folder_id: Uuid,
     pub document_name: String,
     pub original_filename: String,
+    /// Kích thước file (byte); được ký vào đường dẫn tải lên.
+    pub size_bytes: u64,
 }
 
 #[derive(Serialize)]
@@ -55,8 +57,20 @@ pub async fn begin_upload(
             "Tên file gốc không hợp lệ",
         ));
     }
+    if req.size_bytes == 0 {
+        return Err(ApiError::invalid("empty_file", "File rỗng"));
+    }
+    if req.size_bytes > MAX_UPLOAD_BYTES {
+        return Err(too_large());
+    }
     let name = project.naming.0.parse(&req.document_name)?;
     let container = containers::get_or_create(&st.db, project_id, folder.id, &name).await?;
+    // Hồ sơ chưa có phiên bản nào hoàn tất (lần tải trước bị bỏ dở) thì chuyển sang thư mục mới.
+    let container = if container.folder_id != folder.id {
+        containers::move_if_empty(&st.db, container.id, folder.id).await?
+    } else {
+        container
+    };
     if container.folder_id != folder.id {
         return Err(ApiError::conflict(
             "name_in_other_folder",
@@ -76,7 +90,10 @@ pub async fn begin_upload(
         },
     )
     .await?;
-    let url = st.store.presign_put(&key, DEFAULT_TTL).await?;
+    let url = st
+        .store
+        .presign_put(&staging_key(id), DEFAULT_TTL, req.size_bytes)
+        .await?;
     Ok((
         StatusCode::CREATED,
         Json(BeginResp {
@@ -85,6 +102,14 @@ pub async fn begin_upload(
             upload_url: url.to_string(),
         }),
     ))
+}
+
+fn too_large() -> ApiError {
+    ApiError::new(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "too_large",
+        "File vượt quá 2 GB",
+    )
 }
 
 /// Phiên bản kèm dự án của nó, sau khi kiểm tra quyền xem.
@@ -119,19 +144,27 @@ pub async fn complete(
     if v.status == "ready" {
         return Ok(Json(v));
     }
-    let meta = st.store.head(&v.object_key).await?.ok_or_else(|| {
-        ApiError::conflict(
-            "upload_missing",
-            "File chưa được tải lên kho, vui lòng tải lại",
-        )
-    })?;
-    if meta.size > MAX_UPLOAD_BYTES {
-        return Err(ApiError::new(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "too_large",
-            "File vượt quá 2 GB",
-        ));
-    }
+    // File nằm ở khu tạm; chép sang khóa của phiên bản (khóa này không bao giờ có đường dẫn ghi)
+    // rồi xóa bản tạm. Nếu lần gọi trước đã chép xong thì dùng luôn bản đã chép.
+    let staging = staging_key(v.id);
+    let meta = match st.store.head(&v.object_key).await? {
+        Some(m) => m,
+        None => {
+            let m = st.store.head(&staging).await?.ok_or_else(|| {
+                ApiError::conflict(
+                    "upload_missing",
+                    "File chưa được tải lên kho, vui lòng tải lại",
+                )
+            })?;
+            if m.size > MAX_UPLOAD_BYTES {
+                st.store.delete(&staging).await?;
+                return Err(too_large());
+            }
+            st.store.copy(&staging, &v.object_key).await?;
+            m
+        }
+    };
+    st.store.delete(&staging).await?;
     let sha = st.store.sha256(&v.object_key).await?;
     let v = versions::mark_ready(&st.db, id, &sha, meta.size as i64).await?;
     cde_db::audit::append(

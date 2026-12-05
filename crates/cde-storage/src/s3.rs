@@ -89,12 +89,13 @@ fn presign_cfg(ttl: Duration) -> Result<PresigningConfig, StorageError> {
 
 #[async_trait]
 impl ObjectStore for S3Store {
-    async fn presign_put(&self, key: &str, ttl: Duration) -> Result<Url, StorageError> {
+    async fn presign_put(&self, key: &str, ttl: Duration, size: u64) -> Result<Url, StorageError> {
         let req = self
             .presign_client
             .put_object()
             .bucket(&self.bucket)
             .key(key)
+            .content_length(size as i64)
             .presigned(presign_cfg(ttl)?)
             .await
             .map_err(err)?;
@@ -142,6 +143,29 @@ impl ObjectStore for S3Store {
                 }
             }
         }
+    }
+
+    async fn copy(&self, from: &str, to: &str) -> Result<(), StorageError> {
+        self.client
+            .copy_object()
+            .bucket(&self.bucket)
+            .copy_source(format!("{}/{}", self.bucket, from))
+            .key(to)
+            .send()
+            .await
+            .map_err(|e| err(aws_sdk_s3::error::DisplayErrorContext(e)))?;
+        Ok(())
+    }
+
+    async fn delete(&self, key: &str) -> Result<(), StorageError> {
+        self.client
+            .delete_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await
+            .map_err(|e| err(aws_sdk_s3::error::DisplayErrorContext(e)))?;
+        Ok(())
     }
 
     async fn sha256(&self, key: &str) -> Result<String, StorageError> {
