@@ -10,7 +10,7 @@ struct Fx {
 }
 
 async fn fixture(pool: &PgPool) -> Fx {
-    let u = users::create(pool, "an@wacose.vn", "Nguyễn Văn An", "x")
+    let u = users::create(pool, "an@wacose.vn", "Nguyễn Văn An", "x", true)
         .await
         .unwrap();
     let scheme = NamingScheme::iso19650_default();

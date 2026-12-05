@@ -1,0 +1,217 @@
+use axum::extract::{Path, State};
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use cde_db::versions::{self, NewUpload, Version};
+use cde_db::{containers, folders, projects};
+use cde_domain::{role_allows, Action, Role, State as DocState};
+use cde_storage::{version_key, DEFAULT_TTL};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::auth::CurrentUser;
+use crate::authz::require;
+use crate::error::{ApiError, ApiResult};
+use crate::AppState;
+
+/// Giới hạn kích thước file cho giai đoạn 1 (giả định 2 GB).
+pub const MAX_UPLOAD_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+#[derive(Deserialize)]
+pub struct BeginReq {
+    pub folder_id: Uuid,
+    pub document_name: String,
+    pub original_filename: String,
+}
+
+#[derive(Serialize)]
+pub struct BeginResp {
+    pub version_id: Uuid,
+    pub container_id: Uuid,
+    pub upload_url: String,
+}
+
+pub async fn begin_upload(
+    State(st): State<AppState>,
+    user: CurrentUser,
+    Path(project_id): Path<Uuid>,
+    Json(req): Json<BeginReq>,
+) -> ApiResult<(StatusCode, Json<BeginResp>)> {
+    require(&st, &user, project_id, Action::Upload).await?;
+    let project = projects::get(&st.db, project_id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let folder = folders::get(&st.db, req.folder_id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    if folder.project_id != project_id {
+        return Err(ApiError::not_found());
+    }
+    let filename = req.original_filename.trim();
+    if filename.is_empty() || filename.len() > 255 {
+        return Err(ApiError::invalid(
+            "invalid_filename",
+            "Tên file gốc không hợp lệ",
+        ));
+    }
+    let name = project.naming.0.parse(&req.document_name)?;
+    let container = containers::get_or_create(&st.db, project_id, folder.id, &name).await?;
+    if container.folder_id != folder.id {
+        return Err(ApiError::conflict(
+            "name_in_other_folder",
+            "Hồ sơ cùng tên đã có ở thư mục khác trong dự án",
+        ));
+    }
+    let id = Uuid::new_v4();
+    let key = version_key(project_id, container.id, id);
+    versions::begin(
+        &st.db,
+        NewUpload {
+            id,
+            container_id: container.id,
+            object_key: &key,
+            original_filename: filename,
+            created_by: user.id,
+        },
+    )
+    .await?;
+    let url = st.store.presign_put(&key, DEFAULT_TTL).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(BeginResp {
+            version_id: id,
+            container_id: container.id,
+            upload_url: url.to_string(),
+        }),
+    ))
+}
+
+/// Phiên bản kèm dự án của nó, sau khi kiểm tra quyền xem.
+async fn load_visible(
+    st: &AppState,
+    user: &CurrentUser,
+    id: Uuid,
+) -> ApiResult<(Version, Uuid, Role)> {
+    let v = versions::get(&st.db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let c = containers::get(&st.db, v.container_id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let role = require(st, user, c.project_id, Action::ViewShared).await?;
+    if v.state() == DocState::Wip && !role_allows(role, Action::ViewWip) {
+        return Err(ApiError::not_found());
+    }
+    Ok((v, c.project_id, role))
+}
+
+pub async fn complete(
+    State(st): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Version>> {
+    let (v, project_id, _) = load_visible(&st, &user, id).await?;
+    require(&st, &user, project_id, Action::Upload).await?;
+    if v.created_by != user.id {
+        return Err(ApiError::forbidden());
+    }
+    if v.status == "ready" {
+        return Ok(Json(v));
+    }
+    let meta = st.store.head(&v.object_key).await?.ok_or_else(|| {
+        ApiError::conflict(
+            "upload_missing",
+            "File chưa được tải lên kho, vui lòng tải lại",
+        )
+    })?;
+    if meta.size > MAX_UPLOAD_BYTES {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "too_large",
+            "File vượt quá 2 GB",
+        ));
+    }
+    let sha = st.store.sha256(&v.object_key).await?;
+    let v = versions::mark_ready(&st.db, id, &sha, meta.size as i64).await?;
+    cde_db::audit::append(
+        &st.db,
+        Some(project_id),
+        user.id,
+        "version.upload",
+        json!({"version_id": v.id, "container_id": v.container_id, "revision": v.revision, "filename": v.original_filename}),
+    )
+    .await?;
+    Ok(Json(v))
+}
+
+pub async fn list(
+    State(st): State<AppState>,
+    user: CurrentUser,
+    Path(container_id): Path<Uuid>,
+) -> ApiResult<Json<Vec<Version>>> {
+    let c = containers::get(&st.db, container_id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let role = require(&st, &user, c.project_id, Action::ViewShared).await?;
+    Ok(Json(
+        versions::list_ready(&st.db, container_id, role_allows(role, Action::ViewWip)).await?,
+    ))
+}
+
+pub async fn download(
+    State(st): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Response> {
+    let (v, project_id, _) = load_visible(&st, &user, id).await?;
+    if v.status != "ready" {
+        return Err(ApiError::not_found());
+    }
+    let url = st
+        .store
+        .presign_get(&v.object_key, &v.original_filename, DEFAULT_TTL)
+        .await?;
+    cde_db::audit::append(
+        &st.db,
+        Some(project_id),
+        user.id,
+        "version.download",
+        json!({"version_id": v.id}),
+    )
+    .await?;
+    Ok((StatusCode::FOUND, [(header::LOCATION, url.to_string())]).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct TransitionReq {
+    pub to: DocState,
+    #[serde(default)]
+    pub suitability: String,
+}
+
+pub async fn transition(
+    State(st): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(req): Json<TransitionReq>,
+) -> ApiResult<(StatusCode, Json<Version>)> {
+    let (from, project_id, _) = load_visible(&st, &user, id).await?;
+    let action = match req.to {
+        DocState::Wip | DocState::Shared => Action::Share,
+        DocState::Published => Action::Publish,
+        DocState::Archived => Action::Archive,
+    };
+    require(&st, &user, project_id, action).await?;
+    let v = versions::transition(&st.db, id, req.to, req.suitability.trim(), user.id).await?;
+    cde_db::audit::append(
+        &st.db,
+        Some(project_id),
+        user.id,
+        "version.transition",
+        json!({"from_version": from.id, "version_id": v.id, "from": from.state, "to": v.state,
+               "revision": v.revision, "suitability": v.suitability}),
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(v)))
+}
