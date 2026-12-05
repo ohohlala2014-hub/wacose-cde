@@ -55,5 +55,12 @@
   "role.lead": "Chủ trì",
   "role.member": "Thành viên",
   "role.viewer": "Khách xem",
-  "error.generic": "Có lỗi xảy ra, vui lòng thử lại"
+  "error.generic": "Có lỗi xảy ra, vui lòng thử lại",
+  "audit.detail": "Chi tiết",
+  "audit.project.create": "Tạo dự án",
+  "audit.folder.create": "Tạo thư mục",
+  "audit.member.set": "Đổi thành viên",
+  "audit.version.upload": "Tải lên",
+  "audit.version.transition": "Chuyển trạng thái",
+  "audit.version.download": "Tải về"
 }

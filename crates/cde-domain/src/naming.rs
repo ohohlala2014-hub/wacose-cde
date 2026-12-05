@@ -30,6 +30,33 @@ fn field(key: &str, pattern: &str) -> NamingField {
     }
 }
 
+/// Tên tiếng Việt của một trường trong tên hồ sơ.
+pub fn field_label(key: &str) -> &str {
+    match key {
+        "project" => "Mã dự án",
+        "originator" => "Đơn vị lập",
+        "volume" => "Khối/hạng mục",
+        "level" => "Tầng/vị trí",
+        "type" => "Loại hồ sơ",
+        "role" => "Bộ môn",
+        "number" => "Số thứ tự",
+        other => other,
+    }
+}
+
+fn field_hint(key: &str, pattern: &str) -> String {
+    match key {
+        "project" | "originator" => "cần 3 đến 6 chữ in hoa hoặc số".into(),
+        "volume" | "level" => "cần đúng 2 chữ in hoa hoặc số (dùng ZZ nếu không áp dụng)".into(),
+        "type" => {
+            "cần 2 chữ in hoa hoặc số, ví dụ DR (bản vẽ), M3 (mô hình), CA (tính toán)".into()
+        }
+        "role" => "cần 1 đến 2 chữ in hoa, ví dụ S (kết cấu), A (kiến trúc)".into(),
+        "number" => "cần đúng 4 chữ số, ví dụ 0001".into(),
+        _ => format!("cần khớp mẫu {pattern}"),
+    }
+}
+
 impl NamingScheme {
     /// Dự án-Đơn vị-Khối-Tầng-Loại-Bộ môn-Số theo ISO 19650-2.
     pub fn iso19650_default() -> Self {
@@ -39,7 +66,7 @@ impl NamingScheme {
                 field("originator", "^[A-Z0-9]{3,6}$"),
                 field("volume", "^[A-Z0-9]{2}$"),
                 field("level", "^[A-Z0-9]{2}$"),
-                field("type", "^[A-Z]{2}$"),
+                field("type", "^[A-Z0-9]{2}$"),
                 field("role", "^[A-Z]{1,2}$"),
                 field("number", "^[0-9]{4}$"),
             ],
@@ -67,14 +94,14 @@ impl NamingScheme {
             if !re.is_match(v) {
                 return Err(DomainError::InvalidName {
                     field: f.key.clone(),
-                    reason: format!("'{v}' không khớp mẫu {}", f.pattern),
+                    reason: format!("'{v}' không đúng, {}", field_hint(&f.key, &f.pattern)),
                 });
             }
             if let Some(allowed) = &f.allowed {
                 if !allowed.iter().any(|a| a == v) {
                     return Err(DomainError::InvalidName {
                         field: f.key.clone(),
-                        reason: format!("'{v}' không có trong danh mục mã của dự án"),
+                        reason: format!("'{v}' không đúng, phải là {}", allowed.join(" hoặc ")),
                     });
                 }
             }

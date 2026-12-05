@@ -55,5 +55,12 @@
   "role.lead": "Lead",
   "role.member": "Member",
   "role.viewer": "Viewer",
-  "error.generic": "Something went wrong, please try again"
+  "error.generic": "Something went wrong, please try again",
+  "audit.detail": "Details",
+  "audit.project.create": "Project created",
+  "audit.folder.create": "Folder created",
+  "audit.member.set": "Member changed",
+  "audit.version.upload": "Uploaded",
+  "audit.version.transition": "State changed",
+  "audit.version.download": "Downloaded"
 }

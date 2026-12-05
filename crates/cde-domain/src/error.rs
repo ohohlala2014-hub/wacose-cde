@@ -4,7 +4,7 @@ use crate::State;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum DomainError {
-    #[error("Trường `{field}` không hợp lệ: {reason}")]
+    #[error("{}: {reason}", crate::naming::field_label(field))]
     InvalidName { field: String, reason: String },
     #[error("Tên hồ sơ chỉ được dùng chữ không dấu, số và dấu gạch ngang")]
     NonAscii,

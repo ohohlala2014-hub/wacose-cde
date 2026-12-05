@@ -36,9 +36,11 @@ export default function FolderTree({ folders, selected, onSelect, onCreate }: Pr
       <h4 style={{ marginTop: 0 }}>{t("folders.title")}</h4>
       {render(null, 0)}
       {onCreate && (
-        <form className="row" onSubmit={submit} style={{ marginTop: 12 }}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("folders.new")} style={{ flex: 1, minWidth: 0 }} />
+        <form onSubmit={submit} style={{ marginTop: 12, display: "grid", gap: 6 }}>
+          <div className="row">
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("folders.new")} size={8} style={{ flex: 1, minWidth: 0 }} />
           <button type="submit">{t("folders.add")}</button>
+          </div>
           {selected && (
             <label style={{ flexDirection: "row", display: "flex", gap: 4, alignItems: "center" }}>
               <input type="checkbox" checked={atRoot} onChange={(e) => setAtRoot(e.target.checked)} />
