@@ -23,7 +23,11 @@ pub struct DocumentName {
 }
 
 fn field(key: &str, pattern: &str) -> NamingField {
-    NamingField { key: key.into(), allowed: None, pattern: pattern.into() }
+    NamingField {
+        key: key.into(),
+        allowed: None,
+        pattern: pattern.into(),
+    }
 }
 
 impl NamingScheme {
@@ -49,7 +53,10 @@ impl NamingScheme {
         }
         let values: Vec<&str> = name.split('-').collect();
         if values.len() != self.fields.len() {
-            return Err(DomainError::WrongFieldCount { expected: self.fields.len(), got: values.len() });
+            return Err(DomainError::WrongFieldCount {
+                expected: self.fields.len(),
+                got: values.len(),
+            });
         }
         let mut parts = Vec::with_capacity(values.len());
         for (f, v) in self.fields.iter().zip(values) {
@@ -73,7 +80,10 @@ impl NamingScheme {
             }
             parts.push((f.key.clone(), v.to_string()));
         }
-        Ok(DocumentName { parts, full: name.to_string() })
+        Ok(DocumentName {
+            parts,
+            full: name.to_string(),
+        })
     }
 }
 
@@ -83,7 +93,9 @@ mod tests {
 
     #[test]
     fn parses_default_example() {
-        let n = NamingScheme::iso19650_default().parse("WCS01-WAC-ZZ-02-DR-S-0101").unwrap();
+        let n = NamingScheme::iso19650_default()
+            .parse("WCS01-WAC-ZZ-02-DR-S-0101")
+            .unwrap();
         assert_eq!(n.parts[4], ("type".into(), "DR".into()));
         assert_eq!(n.full, "WCS01-WAC-ZZ-02-DR-S-0101");
     }
@@ -92,7 +104,10 @@ mod tests {
     fn rejects_wrong_field_count() {
         assert_eq!(
             NamingScheme::iso19650_default().parse("WCS01-WAC-02"),
-            Err(DomainError::WrongFieldCount { expected: 7, got: 3 })
+            Err(DomainError::WrongFieldCount {
+                expected: 7,
+                got: 3
+            })
         );
     }
 
