@@ -13,3 +13,9 @@ serde_json = "1"
 thiserror = "2"
 regex = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
+chrono = { version = "0.4", features = ["serde"] }
+tokio = { version = "1", features = ["full"] }
+cde-domain = { path = "crates/cde-domain" }
+cde-db = { path = "crates/cde-db" }
+cde-storage = { path = "crates/cde-storage" }

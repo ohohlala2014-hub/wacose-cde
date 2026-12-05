@@ -1,0 +1,209 @@
+use cde_domain::{check_transition, next_revision, DomainError, Revision, State};
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use crate::{DbError, DbResult};
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Version {
+    pub id: Uuid,
+    pub container_id: Uuid,
+    pub seq: Option<i32>,
+    pub revision: Option<String>,
+    pub state: String,
+    pub suitability: String,
+    pub status: String,
+    #[serde(skip)]
+    pub object_key: String,
+    pub original_filename: String,
+    pub sha256: Option<String>,
+    pub size_bytes: Option<i64>,
+    pub created_by: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub ready_at: Option<DateTime<Utc>>,
+}
+
+impl Version {
+    pub fn state(&self) -> State {
+        self.state.parse().expect("state checked by database")
+    }
+}
+
+pub struct NewUpload<'a> {
+    pub id: Uuid,
+    pub container_id: Uuid,
+    pub object_key: &'a str,
+    pub original_filename: &'a str,
+    pub created_by: Uuid,
+}
+
+/// Bắt đầu tải lên: tạo phiên bản WIP ở trạng thái `pending`, chưa có mã phiên bản.
+pub async fn begin(pool: &PgPool, up: NewUpload<'_>) -> DbResult<Version> {
+    Ok(sqlx::query_as::<_, Version>(
+        "INSERT INTO versions (id, container_id, state, suitability, status, object_key, original_filename, created_by)
+         VALUES ($1, $2, 'wip', 'S0', 'pending', $3, $4, $5) RETURNING *",
+    )
+    .bind(up.id)
+    .bind(up.container_id)
+    .bind(up.object_key)
+    .bind(up.original_filename)
+    .bind(up.created_by)
+    .fetch_one(pool)
+    .await?)
+}
+
+pub async fn get(pool: &PgPool, id: Uuid) -> DbResult<Option<Version>> {
+    Ok(
+        sqlx::query_as::<_, Version>("SELECT * FROM versions WHERE id = $1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?,
+    )
+}
+
+async fn lock_container(conn: &mut PgConnection, container_id: Uuid) -> DbResult<()> {
+    sqlx::query("SELECT id FROM containers WHERE id = $1 FOR UPDATE")
+        .bind(container_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or(DbError::NotFound)?;
+    Ok(())
+}
+
+async fn latest_ready_conn(
+    conn: &mut PgConnection,
+    container_id: Uuid,
+) -> DbResult<Option<Version>> {
+    Ok(sqlx::query_as::<_, Version>(
+        "SELECT * FROM versions WHERE container_id = $1 AND status = 'ready' ORDER BY seq DESC LIMIT 1",
+    )
+    .bind(container_id)
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+fn parse_rev(v: &Version) -> DbResult<Revision> {
+    Ok(v.revision.as_deref().unwrap_or_default().parse()?)
+}
+
+/// Hoàn tất tải lên. Mã phiên bản được cấp tại đây, dưới khóa của hồ sơ,
+/// nên hai người tải lên cùng lúc nhận hai mã nối tiếp nhau.
+pub async fn mark_ready(
+    pool: &PgPool,
+    version_id: Uuid,
+    sha256: &str,
+    size_bytes: i64,
+) -> DbResult<Version> {
+    let mut tx = pool.begin().await?;
+    let pending = sqlx::query_as::<_, Version>("SELECT * FROM versions WHERE id = $1")
+        .bind(version_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(DbError::NotFound)?;
+    lock_container(&mut tx, pending.container_id).await?;
+    let pending = sqlx::query_as::<_, Version>("SELECT * FROM versions WHERE id = $1 FOR UPDATE")
+        .bind(version_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if pending.status == "ready" {
+        tx.commit().await?;
+        return Ok(pending);
+    }
+    let latest = latest_ready_conn(&mut tx, pending.container_id).await?;
+    let (rev, seq) = match &latest {
+        Some(l) => (
+            next_revision(Some(&parse_rev(l)?), State::Wip),
+            l.seq.unwrap_or(0) + 1,
+        ),
+        None => (next_revision(None, State::Wip), 1),
+    };
+    let v = sqlx::query_as::<_, Version>(
+        "UPDATE versions SET status = 'ready', seq = $2, revision = $3, sha256 = $4, size_bytes = $5, ready_at = now()
+         WHERE id = $1 RETURNING *",
+    )
+    .bind(version_id)
+    .bind(seq)
+    .bind(rev.to_string())
+    .bind(sha256)
+    .bind(size_bytes)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(v)
+}
+
+/// Chuyển trạng thái: tạo phiên bản mới dùng lại file của phiên bản `from_id`.
+/// Phiên bản cũ giữ nguyên. Chỉ được chuyển từ phiên bản mới nhất.
+pub async fn transition(
+    pool: &PgPool,
+    from_id: Uuid,
+    to: State,
+    suitability: &str,
+    actor: Uuid,
+) -> DbResult<Version> {
+    let mut tx = pool.begin().await?;
+    let from =
+        sqlx::query_as::<_, Version>("SELECT * FROM versions WHERE id = $1 AND status = 'ready'")
+            .bind(from_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(DbError::NotFound)?;
+    lock_container(&mut tx, from.container_id).await?;
+    let latest = latest_ready_conn(&mut tx, from.container_id)
+        .await?
+        .ok_or(DbError::NotFound)?;
+    if latest.id != from.id {
+        return Err(DomainError::NotLatestVersion.into());
+    }
+    // Khi lưu trữ, mã mục đích giữ nguyên.
+    let suitability = if to == State::Archived {
+        from.suitability.as_str()
+    } else {
+        suitability
+    };
+    check_transition(from.state(), to, suitability)?;
+    let rev = next_revision(Some(&parse_rev(&from)?), to);
+    let v = sqlx::query_as::<_, Version>(
+        "INSERT INTO versions (id, container_id, seq, revision, state, suitability, status, object_key,
+                               original_filename, sha256, size_bytes, created_by, ready_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'ready', $7, $8, $9, $10, $11, now()) RETURNING *",
+    )
+    .bind(Uuid::new_v4())
+    .bind(from.container_id)
+    .bind(from.seq.unwrap_or(0) + 1)
+    .bind(rev.to_string())
+    .bind(to.as_str())
+    .bind(suitability)
+    .bind(&from.object_key)
+    .bind(&from.original_filename)
+    .bind(&from.sha256)
+    .bind(from.size_bytes)
+    .bind(actor)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(v)
+}
+
+/// Phiên bản đã hoàn tất, mới nhất trước. `include_wip = false` ẩn phiên bản WIP.
+pub async fn list_ready(
+    pool: &PgPool,
+    container_id: Uuid,
+    include_wip: bool,
+) -> DbResult<Vec<Version>> {
+    Ok(sqlx::query_as::<_, Version>(
+        "SELECT * FROM versions WHERE container_id = $1 AND status = 'ready' AND ($2 OR state <> 'wip')
+         ORDER BY seq DESC",
+    )
+    .bind(container_id)
+    .bind(include_wip)
+    .fetch_all(pool)
+    .await?)
+}
+
+pub async fn latest_ready(pool: &PgPool, container_id: Uuid) -> DbResult<Option<Version>> {
+    let mut conn = pool.acquire().await?;
+    latest_ready_conn(&mut conn, container_id).await
+}
