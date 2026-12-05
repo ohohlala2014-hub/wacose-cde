@@ -19,3 +19,9 @@ tokio = { version = "1", features = ["full"] }
 cde-domain = { path = "crates/cde-domain" }
 cde-db = { path = "crates/cde-db" }
 cde-storage = { path = "crates/cde-storage" }
+async-trait = "0.1"
+aws-sdk-s3 = { version = "1", features = ["behavior-version-latest"] }
+aws-config = { version = "1", features = ["behavior-version-latest"] }
+url = "2"
+sha2 = "0.10"
+hex = "0.4"
