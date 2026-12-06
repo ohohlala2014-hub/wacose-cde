@@ -34,6 +34,7 @@ async fn upload(pool: &PgPool, fx: &Fx, filename: &str) -> versions::Version {
     versions::begin(
         pool,
         versions::NewUpload {
+            title: "",
             id,
             container_id: fx.container,
             object_key: &id.to_string(),

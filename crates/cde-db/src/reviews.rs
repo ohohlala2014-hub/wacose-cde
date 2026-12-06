@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{DbError, DbResult};
@@ -80,9 +80,34 @@ pub async fn get(pool: &PgPool, id: Uuid) -> DbResult<Option<Review>> {
     )
 }
 
-/// Ghi kết quả; chỉ thành công khi yêu cầu còn đang chờ (tránh hai người duyệt cùng lúc).
+/// Đóng các yêu cầu còn chờ của hồ sơ khi hồ sơ có phiên bản mới hoặc đổi trạng thái.
+pub async fn supersede_for_container<'e, E: sqlx::PgExecutor<'e>>(
+    exec: E,
+    container_id: Uuid,
+) -> DbResult<u64> {
+    Ok(sqlx::query(
+        "UPDATE reviews SET status = 'superseded', decided_at = now()
+         WHERE status = 'pending' AND version_id IN (SELECT id FROM versions WHERE container_id = $1)",
+    )
+    .bind(container_id)
+    .execute(exec)
+    .await?
+    .rows_affected())
+}
+
+/// Khóa yêu cầu còn chờ (để duyệt); `None` nếu đã được xử lý.
+pub async fn lock_pending(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Review>> {
+    Ok(sqlx::query_as::<_, Review>(
+        "SELECT * FROM reviews WHERE id = $1 AND status = 'pending' FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Ghi kết quả. Người gọi phải giữ khóa từ `lock_pending` trong cùng giao dịch.
 pub async fn decide(
-    pool: &PgPool,
+    conn: &mut PgConnection,
     id: Uuid,
     approved: bool,
     comment: &str,
@@ -90,13 +115,13 @@ pub async fn decide(
 ) -> DbResult<Review> {
     sqlx::query_as::<_, Review>(
         "UPDATE reviews SET status = $2, comment = $3, result_version_id = $4, decided_at = now()
-         WHERE id = $1 AND status = 'pending' RETURNING *",
+         WHERE id = $1 RETURNING *",
     )
     .bind(id)
     .bind(if approved { "approved" } else { "rejected" })
     .bind(comment)
     .bind(result_version_id)
-    .fetch_optional(pool)
+    .fetch_optional(conn)
     .await?
     .ok_or(DbError::NotFound)
 }

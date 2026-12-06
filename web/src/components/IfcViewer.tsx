@@ -50,6 +50,7 @@ export default function IfcViewer({ url, onIssue }: { url: string; onIssue?: (p:
     const highlight = new THREE.MeshLambertMaterial({ color: 0xf4a81d, side: THREE.DoubleSide });
     let selected: { mesh: THREE.Mesh; mat: THREE.Material }[] = [];
 
+    const materials = new Map<string, THREE.Material>();
     const ifc = new IfcAPI();
     let modelID = -1;
     let frame = 0;
@@ -76,7 +77,6 @@ export default function IfcViewer({ url, onIssue }: { url: string; onIssue?: (p:
         const data = new Uint8Array(await res.arrayBuffer());
         if (disposed) return;
         modelID = ifc.OpenModel(data);
-        const materials = new Map<string, THREE.Material>();
         ifc.StreamAllMeshes(modelID, (mesh) => {
           const n = mesh.geometries.size();
           const typeColor = TYPE_COLORS[ifc.GetLineType(modelID, mesh.expressID)];
@@ -164,6 +164,8 @@ export default function IfcViewer({ url, onIssue }: { url: string; onIssue?: (p:
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", resize);
       controls.dispose();
+      materials.forEach((m) => m.dispose());
+      highlight.dispose();
       model.traverse((o) => { if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose(); });
       renderer.dispose();
       el.removeChild(renderer.domElement);

@@ -160,5 +160,6 @@
   "audit.transmittal.create": "Transmittal issued",
   "audit.transmittal.acknowledge": "Transmittal acknowledged",
   "audit.issue.create": "Issue created",
-  "audit.issue.update": "Issue updated"
+  "audit.issue.update": "Issue updated",
+  "review.status.superseded": "Superseded"
 }

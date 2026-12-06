@@ -63,7 +63,7 @@ export default function VersionTable({ versions, role, downloadUrl, onTransition
       {latest && onRequestReview && members && can.upload(role) && (latest.state === "wip" || latest.state === "shared") && (
         <details>
           <summary style={{ cursor: "pointer", color: "var(--navy)" }}>{t("review.request")}</summary>
-          <ReviewRequest version={latest} members={members}
+          <ReviewRequest key={latest.id} version={latest} members={members}
             onSubmit={(to, s, r, m) => onRequestReview(latest.id, to, s, r, m)} />
         </details>
       )}

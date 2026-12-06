@@ -75,6 +75,10 @@ pub async fn request_review(
     if v.status != "ready" {
         return Err(ApiError::not_found());
     }
+    let latest = versions::latest_ready(&st.db, v.container_id).await?;
+    if latest.map(|l| l.id) != Some(v.id) {
+        return Err(cde_domain::DomainError::NotLatestVersion.into());
+    }
     let suitability = req.suitability.trim().to_string();
     check_transition(v.state(), req.to, &suitability)?;
     if req.to == DocState::Wip {
@@ -195,13 +199,21 @@ pub async fn decide_review(
         ));
     }
     let to: DocState = r.target_state.parse()?;
-    let mut result = None;
     if req.approve {
         require(&st, &user, r.project_id, action_for(to)).await?;
-        let v =
-            versions::transition(&st.db, r.version_id, to, &r.target_suitability, user.id).await?;
+    }
+    // Khóa yêu cầu, chuyển trạng thái, ghi kết quả và nhật ký trong cùng một giao dịch:
+    // hai người xử lý cùng lúc thì chỉ một người thành công, và không có cảnh "từ chối mà vẫn chia sẻ".
+    let mut tx = st.db.begin().await.map_err(cde_db::DbError::from)?;
+    reviews::lock_pending(&mut tx, id)
+        .await?
+        .ok_or_else(|| ApiError::conflict("review_decided", "Yêu cầu này đã được xử lý"))?;
+    let mut result = None;
+    if req.approve {
+        let v = versions::transition_in(&mut tx, r.version_id, to, &r.target_suitability, user.id)
+            .await?;
         cde_db::audit::append(
-            &st.db,
+            &mut *tx,
             Some(r.project_id),
             user.id,
             "version.transition",
@@ -211,9 +223,9 @@ pub async fn decide_review(
         .await?;
         result = Some(v.id);
     }
-    let decided = reviews::decide(&st.db, id, req.approve, &comment, result).await?;
+    let decided = reviews::decide(&mut tx, id, req.approve, &comment, result).await?;
     cde_db::audit::append(
-        &st.db,
+        &mut *tx,
         Some(r.project_id),
         user.id,
         if req.approve {
@@ -224,6 +236,7 @@ pub async fn decide_review(
         json!({"review_id": r.id, "version_id": r.version_id, "comment": comment}),
     )
     .await?;
+    tx.commit().await.map_err(cde_db::DbError::from)?;
     let doc = match versions::get(&st.db, r.version_id).await? {
         Some(v) => containers::get(&st.db, v.container_id)
             .await?
@@ -580,10 +593,12 @@ pub async fn list_issues(
     Path(project_id): Path<Uuid>,
     Query(q): Query<IssueListQ>,
 ) -> ApiResult<Json<Vec<issues::Issue>>> {
-    require(&st, &user, project_id, Action::ViewShared).await?;
-    Ok(Json(
-        issues::list(&st.db, project_id, q.status.as_deref(), q.container_id).await?,
-    ))
+    let role = require(&st, &user, project_id, Action::ViewShared).await?;
+    let mut list = issues::list(&st.db, project_id, q.status.as_deref(), q.container_id).await?;
+    for i in &mut list {
+        hide_wip_link(&st, role, i).await?;
+    }
+    Ok(Json(list))
 }
 
 #[derive(Serialize)]
@@ -598,11 +613,35 @@ async fn load_issue(
     user: &CurrentUser,
     id: Uuid,
 ) -> ApiResult<(issues::Issue, Role)> {
-    let i = issues::get(&st.db, id)
+    let mut i = issues::get(&st.db, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     let role = require(st, user, i.project_id, Action::ViewShared).await?;
+    hide_wip_link(st, role, &mut i).await?;
     Ok((i, role))
+}
+
+/// Người không được xem bản Đang làm thì không thấy liên kết tới hồ sơ/phiên bản Đang làm.
+async fn hide_wip_link(st: &AppState, role: Role, i: &mut issues::Issue) -> ApiResult<()> {
+    let Some(cid) = i.container_id else {
+        return Ok(());
+    };
+    if role_allows(role, Action::ViewWip) {
+        return Ok(());
+    }
+    let visible = match i.version_id {
+        Some(vid) => versions::get(&st.db, vid)
+            .await?
+            .is_some_and(|v| v.state() != DocState::Wip),
+        None => !versions::list_ready(&st.db, cid, false).await?.is_empty(),
+    };
+    if !visible {
+        i.container_id = None;
+        i.document_name = None;
+        i.version_id = None;
+        i.ifc_guid = None;
+    }
+    Ok(())
 }
 
 pub async fn get_issue(
@@ -803,7 +842,8 @@ pub async fn dashboard(
     } else {
         vec![]
     };
-    let mut v = serde_json::to_value(d).map_err(|_| ApiError::not_found())?;
+    let mut v = serde_json::to_value(d)
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Lỗi máy chủ"))?;
     v["documents_by_state"] = json!(v["documents_by_state"]
         .as_array()
         .map(|a| a

@@ -555,3 +555,75 @@ async fn search_dashboard_and_view(db: PgPool) {
         StatusCode::NOT_FOUND
     );
 }
+
+#[sqlx::test(migrator = "cde_db::MIGRATOR")]
+async fn stale_reviews_are_superseded_and_wip_links_hidden(db: PgPool) {
+    let x = team(db).await;
+    let t = &x.t;
+    let v = t
+        .upload(&x.member, &x.pid, &x.fid, NAME, "a.ifc", b"abc")
+        .await;
+    let v1 = id(&v);
+    let r = t
+        .post(
+            &format!("/api/versions/{v1}/reviews"),
+            json!({"to": "shared", "suitability": "S2", "reviewer_id": x.lid}),
+            &x.member,
+        )
+        .await;
+    let rid = id(&r.body);
+    // Có bản mới: yêu cầu cũ tự đóng, không còn treo ở danh sách chờ
+    let v2 = t
+        .upload(&x.member, &x.pid, &x.fid, NAME, "b.ifc", b"abcd")
+        .await;
+    let pending = t
+        .get(
+            &format!("/api/projects/{}/reviews?status=pending", x.pid),
+            &x.lead,
+        )
+        .await;
+    assert_eq!(pending.body.as_array().unwrap().len(), 0);
+    assert_eq!(
+        t.post(
+            &format!("/api/reviews/{rid}/decide"),
+            json!({"approve": true}),
+            &x.lead
+        )
+        .await
+        .status,
+        StatusCode::CONFLICT
+    );
+    // Không gửi duyệt được bản không còn mới nhất
+    let old = t
+        .post(
+            &format!("/api/versions/{v1}/reviews"),
+            json!({"to": "shared", "suitability": "S2", "reviewer_id": x.lid}),
+            &x.member,
+        )
+        .await;
+    assert_eq!(old.status, StatusCode::CONFLICT);
+
+    // Vấn đề gắn với bản Đang làm: Khách xem không thấy liên kết hồ sơ
+    let i = t
+        .post(
+            &format!("/api/projects/{}/issues", x.pid),
+            json!({"title": "Cột C3", "version_id": v2["id"], "ifc_guid": "abc"}),
+            &x.member,
+        )
+        .await;
+    let iid = id(&i.body);
+    let seen = t.get(&format!("/api/issues/{iid}"), &x.viewer).await;
+    assert!(
+        seen.body["document_name"].is_null() && seen.body["ifc_guid"].is_null(),
+        "{:?}",
+        seen.body
+    );
+    assert_eq!(
+        t.get(&format!("/api/issues/{iid}"), &x.member).await.body["document_name"],
+        NAME
+    );
+    let list = t
+        .get(&format!("/api/projects/{}/issues", x.pid), &x.viewer)
+        .await;
+    assert!(list.body[0]["version_id"].is_null());
+}

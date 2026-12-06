@@ -23,6 +23,8 @@ pub struct Version {
     pub created_by: Uuid,
     pub created_at: DateTime<Utc>,
     pub ready_at: Option<DateTime<Utc>>,
+    #[serde(skip)]
+    pub title: String,
 }
 
 impl Version {
@@ -37,19 +39,22 @@ pub struct NewUpload<'a> {
     pub object_key: &'a str,
     pub original_filename: &'a str,
     pub created_by: Uuid,
+    /// Tiêu đề đề xuất; áp vào hồ sơ khi tải lên hoàn tất.
+    pub title: &'a str,
 }
 
 /// Bắt đầu tải lên: tạo phiên bản WIP ở trạng thái `pending`, chưa có mã phiên bản.
 pub async fn begin(pool: &PgPool, up: NewUpload<'_>) -> DbResult<Version> {
     Ok(sqlx::query_as::<_, Version>(
-        "INSERT INTO versions (id, container_id, state, suitability, status, object_key, original_filename, created_by)
-         VALUES ($1, $2, 'wip', 'S0', 'pending', $3, $4, $5) RETURNING *",
+        "INSERT INTO versions (id, container_id, state, suitability, status, object_key, original_filename, created_by, title)
+         VALUES ($1, $2, 'wip', 'S0', 'pending', $3, $4, $5, $6) RETURNING *",
     )
     .bind(up.id)
     .bind(up.container_id)
     .bind(up.object_key)
     .bind(up.original_filename)
     .bind(up.created_by)
+    .bind(up.title)
     .fetch_one(pool)
     .await?)
 }
@@ -186,15 +191,29 @@ pub async fn transition(
     actor: Uuid,
 ) -> DbResult<Version> {
     let mut tx = pool.begin().await?;
+    let v = transition_in(&mut tx, from_id, to, suitability, actor).await?;
+    tx.commit().await?;
+    Ok(v)
+}
+
+/// Như `transition` nhưng chạy trong giao dịch của người gọi (để ghi cùng kết quả duyệt).
+/// Các yêu cầu duyệt còn chờ của hồ sơ bị đóng ("superseded") vì phiên bản đã đổi.
+pub async fn transition_in(
+    tx: &mut PgConnection,
+    from_id: Uuid,
+    to: State,
+    suitability: &str,
+    actor: Uuid,
+) -> DbResult<Version> {
     let from =
         sqlx::query_as::<_, Version>("SELECT * FROM versions WHERE id = $1 AND status = 'ready'")
             .bind(from_id)
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(DbError::NotFound)?;
-    lock_container(&mut tx, from.container_id).await?;
+    lock_container(tx, from.container_id).await?;
     let latest = if from.state() == State::Wip || to == State::Wip {
-        latest_ready_conn(&mut tx, from.container_id).await?
+        latest_ready_conn(tx, from.container_id).await?
     } else {
         sqlx::query_as::<_, Version>(
             "SELECT * FROM versions WHERE container_id = $1 AND status = 'ready' AND state <> 'wip'
@@ -215,7 +234,7 @@ pub async fn transition(
         suitability
     };
     check_transition(from.state(), to, suitability)?;
-    let h = history(&mut tx, from.container_id).await?;
+    let h = history(tx, from.container_id).await?;
     let rev = next_revision(Some(&parse_rev(&from)?), to, h.revs);
     let v = sqlx::query_as::<_, Version>(
         "INSERT INTO versions (id, container_id, seq, revision, state, suitability, status, object_key,
@@ -235,7 +254,7 @@ pub async fn transition(
     .bind(actor)
     .fetch_one(&mut *tx)
     .await?;
-    tx.commit().await?;
+    crate::reviews::supersede_for_container(&mut *tx, from.container_id).await?;
     Ok(v)
 }
 

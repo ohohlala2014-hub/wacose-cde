@@ -86,7 +86,6 @@ pub async fn begin_upload(
             "Tiêu đề quá dài (tối đa 300 ký tự)",
         ));
     }
-    containers::set_title(&st.db, container.id, &req.document_title).await?;
     let id = Uuid::new_v4();
     let key = version_key(project_id, container.id, id);
     versions::begin(
@@ -97,6 +96,7 @@ pub async fn begin_upload(
             object_key: &key,
             original_filename: filename,
             created_by: user.id,
+            title: req.document_title.trim(),
         },
     )
     .await?;
@@ -177,6 +177,9 @@ pub async fn complete(
     st.store.delete(&staging).await?;
     let sha = st.store.sha256(&v.object_key).await?;
     let v = versions::mark_ready(&st.db, id, &sha, meta.size as i64).await?;
+    containers::set_title(&st.db, v.container_id, &v.title).await?;
+    // Có phiên bản mới: yêu cầu duyệt cho phiên bản cũ không còn ý nghĩa.
+    cde_db::reviews::supersede_for_container(&st.db, v.container_id).await?;
     cde_db::audit::append(
         &st.db,
         Some(project_id),

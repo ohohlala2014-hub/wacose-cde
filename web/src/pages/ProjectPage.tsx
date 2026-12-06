@@ -41,6 +41,8 @@ export default function ProjectPage() {
   const role = project?.my_role;
 
   useEffect(() => {
+    // Đổi dự án (ví dụ mở thông báo của dự án khác): xóa dữ liệu của dự án cũ.
+    setProject(undefined); setFolder(undefined); setContainer(undefined); setDocs([]); setVersions([]); setError("");
     api.project(id).then(setProject).catch(fail);
     api.folders(id).then(setFolders).catch(fail);
     api.members(id).then(setMembers).catch(() => {});
@@ -98,7 +100,7 @@ export default function ProjectPage() {
       </div>
       {error && <div className="field-error" style={{ marginBottom: 8 }}>{error}</div>}
       {tab === "dashboard" && <DashboardPanel projectId={id} onGo={(k) => go(k)} />}
-      {tab === "reviews" && <ReviewsPanel projectId={id} role={role} onOpenDocument={(c) => openDocument(c)} />}
+      {tab === "reviews" && <ReviewsPanel projectId={id} role={role} onOpenDocument={(c) => openDocument(c)} onChanged={() => { loadVersions(); loadDocs(); }} />}
       {tab === "transmittals" && <TransmittalsPanel projectId={id} role={role} members={members} openId={openId} onOpen={(x) => go("transmittals", x)} />}
       {tab === "issues" && (
         <IssuesPanel projectId={id} role={role} members={members} openId={openId} onOpen={(x) => go("issues", x)}

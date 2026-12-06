@@ -25,7 +25,7 @@ export default function ReviewRequest({ version, members, onSubmit }: Props) {
     e.preventDefault();
     setErr(""); setMsg("");
     try {
-      await onSubmit(to, code, reviewer, message.trim());
+      await onSubmit(to, code, reviewer || reviewers[0].user_id, message.trim());
       setMsg(t("review.sent"));
       setMessage("");
     } catch (x) {
@@ -42,14 +42,14 @@ export default function ReviewRequest({ version, members, onSubmit }: Props) {
         </select>
       </label>
       <label>{t("review.reviewer")}
-        <select aria-label={t("review.reviewer")} value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
+        <select aria-label={t("review.reviewer")} value={reviewer || reviewers[0].user_id} onChange={(e) => setReviewer(e.target.value)}>
           {reviewers.map((m) => <option key={m.user_id} value={m.user_id}>{m.display_name}</option>)}
         </select>
       </label>
       <label style={{ flex: 1 }}>{t("review.message")}
         <input value={message} onChange={(e) => setMessage(e.target.value)} maxLength={2000} />
       </label>
-      <button type="submit" disabled={!reviewer}>{t("review.request")}</button>
+      <button type="submit">{t("review.request")}</button>
       {msg && <span style={{ color: "green" }}>{msg}</span>}
       {err && <span className="field-error">{err}</span>}
     </form>

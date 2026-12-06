@@ -153,19 +153,3 @@ pub async fn acknowledge(pool: &PgPool, id: Uuid, user_id: Uuid) -> DbResult<boo
     .await?;
     Ok(r.rows_affected() == 1)
 }
-
-/// Phiên bản người này được xem qua phiếu chuyển giao (người nhận được xem cả khi là Khách xem).
-pub async fn user_received_version(
-    pool: &PgPool,
-    user_id: Uuid,
-    version_id: Uuid,
-) -> DbResult<bool> {
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM transmittal_items i JOIN transmittal_recipients r ON r.transmittal_id = i.transmittal_id
-                        WHERE i.version_id = $1 AND r.user_id = $2)",
-    )
-    .bind(version_id)
-    .bind(user_id)
-    .fetch_one(pool)
-    .await?)
-}

@@ -160,5 +160,6 @@
   "audit.transmittal.create": "Lập phiếu chuyển giao",
   "audit.transmittal.acknowledge": "Xác nhận nhận phiếu",
   "audit.issue.create": "Tạo vấn đề",
-  "audit.issue.update": "Cập nhật vấn đề"
+  "audit.issue.update": "Cập nhật vấn đề",
+  "review.status.superseded": "Đã có phiên bản mới"
 }

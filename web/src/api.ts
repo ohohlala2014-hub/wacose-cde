@@ -12,7 +12,7 @@ export interface Version {
 export interface AuditEntry { id: number; actor_name: string; action: string; target: Record<string, unknown>; at: string }
 export interface Member { user_id: string; email: string; display_name: string; role: Role }
 
-export type ReviewStatus = "pending" | "approved" | "rejected";
+export type ReviewStatus = "pending" | "approved" | "rejected" | "superseded";
 export interface Review {
   id: string; version_id: string; container_id: string; document_name: string; revision: string | null;
   from_state: DocState; target_state: DocState; target_suitability: string; message: string;

@@ -104,13 +104,14 @@ function Create({ projectId, members, onDone }: { projectId: string; members: Me
   useEffect(() => {
     if (!q.trim()) { setHits([]); return; }
     let live = true;
-    const h = setTimeout(() => api.search(projectId, q).then((r) => { if (live) setHits(r.filter((x) => x.state !== "wip")); }), 250);
+    const h = setTimeout(() => api.search(projectId, q).then((r) => { if (live) setHits(r); }).catch(() => {}), 250);
     return () => { live = false; clearTimeout(h); };
   }, [q, projectId]);
 
   async function add(hit: SearchHit) {
     // Lấy phiên bản mới nhất đã chia sẻ/phát hành của hồ sơ
-    const vs = await api.versions(hit.container_id);
+    setError("");
+    const vs = await api.versions(hit.container_id).catch(() => []);
     const v = vs.find((x) => x.state !== "wip");
     if (!v) { setError(t("tr.wipSkipped")); return; }
     if (!docs.some((d) => d.versionId === v.id)) setDocs([...docs, { versionId: v.id, label: `${hit.name} · ${v.revision}` }]);

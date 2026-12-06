@@ -1,6 +1,8 @@
 -- Giai đoạn 1b–2: luồng duyệt, phiếu chuyển giao, vấn đề/RFI, thông báo.
 
 ALTER TABLE containers ADD COLUMN title TEXT NOT NULL DEFAULT '';
+-- Tiêu đề đề xuất lúc bắt đầu tải lên; chỉ áp vào hồ sơ khi tải lên hoàn tất.
+ALTER TABLE versions ADD COLUMN title TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE reviews (
     id                 UUID PRIMARY KEY,
@@ -11,7 +13,7 @@ CREATE TABLE reviews (
     message            TEXT NOT NULL DEFAULT '',
     requested_by       UUID NOT NULL REFERENCES users(id),
     reviewer_id        UUID NOT NULL REFERENCES users(id),
-    status             TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected')) DEFAULT 'pending',
+    status             TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'superseded')) DEFAULT 'pending',
     comment            TEXT NOT NULL DEFAULT '',
     result_version_id  UUID REFERENCES versions(id),
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
