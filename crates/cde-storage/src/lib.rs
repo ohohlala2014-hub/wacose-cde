@@ -34,6 +34,13 @@ pub trait ObjectStore: Send + Sync {
         filename: &str,
         ttl: Duration,
     ) -> Result<Url, StorageError>;
+    /// Đường dẫn đọc để xem trực tiếp trên trình duyệt (`inline`, kèm kiểu nội dung).
+    async fn presign_view(
+        &self,
+        key: &str,
+        content_type: &str,
+        ttl: Duration,
+    ) -> Result<Url, StorageError>;
     async fn head(&self, key: &str) -> Result<Option<ObjectMeta>, StorageError>;
     /// Mã băm SHA-256 (hex) của nội dung đối tượng.
     async fn sha256(&self, key: &str) -> Result<String, StorageError>;

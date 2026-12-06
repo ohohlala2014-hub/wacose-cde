@@ -51,6 +51,20 @@ impl ObjectStore for MemoryStore {
             )],
         ))
     }
+    async fn presign_view(
+        &self,
+        key: &str,
+        content_type: &str,
+        _ttl: Duration,
+    ) -> Result<Url, StorageError> {
+        Ok(url(
+            key,
+            &[
+                ("response-content-disposition", "inline".to_string()),
+                ("response-content-type", content_type.to_string()),
+            ],
+        ))
+    }
     async fn head(&self, key: &str) -> Result<Option<ObjectMeta>, StorageError> {
         Ok(self.objects.lock().unwrap().get(key).map(|d| ObjectMeta {
             size: d.len() as u64,

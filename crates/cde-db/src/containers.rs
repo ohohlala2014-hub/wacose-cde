@@ -12,6 +12,7 @@ pub struct Container {
     pub project_id: Uuid,
     pub folder_id: Uuid,
     pub name: String,
+    pub title: String,
     pub created_at: DateTime<Utc>,
 }
 
@@ -55,6 +56,7 @@ pub struct ContainerSummary {
     pub id: Uuid,
     pub folder_id: Uuid,
     pub name: String,
+    pub title: String,
     pub revision: Option<String>,
     pub state: Option<String>,
     pub suitability: Option<String>,
@@ -69,7 +71,7 @@ pub async fn list_in_folder(
     include_wip: bool,
 ) -> DbResult<Vec<ContainerSummary>> {
     Ok(sqlx::query_as::<_, ContainerSummary>(
-        "SELECT c.id, c.folder_id, c.name, v.revision, v.state, v.suitability, v.ready_at AS updated_at
+        "SELECT c.id, c.folder_id, c.name, c.title, v.revision, v.state, v.suitability, v.ready_at AS updated_at
          FROM containers c
          JOIN LATERAL (
             SELECT * FROM versions v WHERE v.container_id = c.id AND v.status = 'ready'
@@ -95,4 +97,17 @@ pub async fn move_if_empty(pool: &PgPool, id: Uuid, folder_id: Uuid) -> DbResult
     .execute(pool)
     .await?;
     get(pool, id).await?.ok_or(crate::DbError::NotFound)
+}
+
+/// Đặt tiêu đề hồ sơ (mô tả dễ đọc bên cạnh mã ISO 19650), nếu tiêu đề mới không rỗng.
+pub async fn set_title(pool: &PgPool, id: Uuid, title: &str) -> DbResult<()> {
+    if title.trim().is_empty() {
+        return Ok(());
+    }
+    sqlx::query("UPDATE containers SET title = $2 WHERE id = $1")
+        .bind(id)
+        .bind(title.trim())
+        .execute(pool)
+        .await?;
+    Ok(())
 }
