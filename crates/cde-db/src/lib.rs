@@ -2,7 +2,12 @@
 pub mod audit;
 pub mod containers;
 pub mod folders;
+pub mod insights;
+pub mod issues;
+pub mod notifications;
 pub mod projects;
+pub mod reviews;
+pub mod transmittals;
 pub mod users;
 pub mod versions;
 

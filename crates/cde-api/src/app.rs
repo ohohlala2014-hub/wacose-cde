@@ -59,6 +59,60 @@ pub fn router(state: AppState) -> Router {
             "/api/versions/{id}/transition",
             post(routes::versions::transition),
         )
+        .route("/api/versions/{id}/view", get(routes::versions::view))
+        .route(
+            "/api/versions/{id}/reviews",
+            post(routes::collab::request_review),
+        )
+        .route(
+            "/api/projects/{id}/reviews",
+            get(routes::collab::list_reviews),
+        )
+        .route(
+            "/api/reviews/{id}/decide",
+            post(routes::collab::decide_review),
+        )
+        .route(
+            "/api/projects/{id}/transmittals",
+            get(routes::collab::list_transmittals).post(routes::collab::create_transmittal),
+        )
+        .route(
+            "/api/transmittals/{id}",
+            get(routes::collab::get_transmittal),
+        )
+        .route(
+            "/api/transmittals/{id}/acknowledge",
+            post(routes::collab::acknowledge_transmittal),
+        )
+        .route(
+            "/api/projects/{id}/issues",
+            get(routes::collab::list_issues).post(routes::collab::create_issue),
+        )
+        .route(
+            "/api/issues/{id}",
+            get(routes::collab::get_issue).patch(routes::collab::update_issue),
+        )
+        .route(
+            "/api/issues/{id}/comments",
+            post(routes::collab::comment_issue),
+        )
+        .route(
+            "/api/notifications",
+            get(routes::collab::list_notifications),
+        )
+        .route(
+            "/api/notifications/read-all",
+            post(routes::collab::read_all_notifications),
+        )
+        .route(
+            "/api/notifications/{id}/read",
+            post(routes::collab::read_notification),
+        )
+        .route("/api/projects/{id}/search", get(routes::collab::search))
+        .route(
+            "/api/projects/{id}/dashboard",
+            get(routes::collab::dashboard),
+        )
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

@@ -23,6 +23,9 @@ pub struct BeginReq {
     pub folder_id: Uuid,
     pub document_name: String,
     pub original_filename: String,
+    /// Tiêu đề dễ đọc của hồ sơ (không bắt buộc).
+    #[serde(default)]
+    pub document_title: String,
     /// Kích thước file (byte); được ký vào đường dẫn tải lên.
     pub size_bytes: u64,
 }
@@ -77,6 +80,12 @@ pub async fn begin_upload(
             "Hồ sơ cùng tên đã có ở thư mục khác trong dự án",
         ));
     }
+    if req.document_title.chars().count() > 300 {
+        return Err(ApiError::invalid(
+            "invalid_title",
+            "Tiêu đề quá dài (tối đa 300 ký tự)",
+        ));
+    }
     let id = Uuid::new_v4();
     let key = version_key(project_id, container.id, id);
     versions::begin(
@@ -87,6 +96,7 @@ pub async fn begin_upload(
             object_key: &key,
             original_filename: filename,
             created_by: user.id,
+            title: req.document_title.trim(),
         },
     )
     .await?;
@@ -113,7 +123,7 @@ fn too_large() -> ApiError {
 }
 
 /// Phiên bản kèm dự án của nó, sau khi kiểm tra quyền xem.
-async fn load_visible(
+pub(crate) async fn load_visible(
     st: &AppState,
     user: &CurrentUser,
     id: Uuid,
@@ -167,6 +177,9 @@ pub async fn complete(
     st.store.delete(&staging).await?;
     let sha = st.store.sha256(&v.object_key).await?;
     let v = versions::mark_ready(&st.db, id, &sha, meta.size as i64).await?;
+    containers::set_title(&st.db, v.container_id, &v.title).await?;
+    // Có phiên bản mới: yêu cầu duyệt cho phiên bản cũ không còn ý nghĩa.
+    cde_db::reviews::supersede_for_container(&st.db, v.container_id).await?;
     cde_db::audit::append(
         &st.db,
         Some(project_id),
@@ -247,4 +260,61 @@ pub async fn transition(
     )
     .await?;
     Ok((StatusCode::CREATED, Json(v)))
+}
+
+#[derive(Serialize)]
+pub struct ViewResp {
+    pub url: String,
+    /// pdf | ifc | image | text | other
+    pub kind: &'static str,
+    pub filename: String,
+}
+
+/// Loại hiển thị và kiểu nội dung theo đuôi file.
+pub fn view_kind(filename: &str) -> (&'static str, &'static str) {
+    let ext = filename
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "pdf" => ("pdf", "application/pdf"),
+        "ifc" => ("ifc", "application/octet-stream"),
+        "png" => ("image", "image/png"),
+        "jpg" | "jpeg" => ("image", "image/jpeg"),
+        "gif" => ("image", "image/gif"),
+        "webp" => ("image", "image/webp"),
+        "txt" | "csv" => ("text", "text/plain; charset=utf-8"),
+        _ => ("other", "application/octet-stream"),
+    }
+}
+
+/// Đường dẫn xem trực tuyến (PDF, ảnh, IFC) — mở ngay trên trình duyệt thay vì tải về.
+pub async fn view(
+    State(st): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<ViewResp>> {
+    let (v, project_id, _) = load_visible(&st, &user, id).await?;
+    if v.status != "ready" {
+        return Err(ApiError::not_found());
+    }
+    let (kind, ct) = view_kind(&v.original_filename);
+    let url = st
+        .store
+        .presign_view(&v.object_key, ct, DEFAULT_TTL)
+        .await?;
+    cde_db::audit::append(
+        &st.db,
+        Some(project_id),
+        user.id,
+        "version.view",
+        json!({"version_id": v.id}),
+    )
+    .await?;
+    Ok(Json(ViewResp {
+        url: url.to_string(),
+        kind,
+        filename: v.original_filename,
+    }))
 }

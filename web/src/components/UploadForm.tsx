@@ -2,11 +2,12 @@ import { useState, type FormEvent } from "react";
 import { ApiError, type Version } from "../api";
 import { useT } from "../i18n";
 
-type Props = { onUpload: (documentName: string, file: File) => Promise<Version> };
+type Props = { onUpload: (documentName: string, file: File, title: string) => Promise<Version> };
 
 export default function UploadForm({ onUpload }: Props) {
   const { t } = useT();
   const [name, setName] = useState("");
+  const [title, setTitle] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [nameError, setNameError] = useState("");
@@ -19,7 +20,7 @@ export default function UploadForm({ onUpload }: Props) {
     if (!file) return;
     setBusy(true); setNameError(""); setError(""); setDone("");
     try {
-      const v = await onUpload(name.trim(), file);
+      const v = await onUpload(name.trim(), file, title.trim());
       setDone(t("upload.done", { rev: v.revision }));
       setFile(null);
       setInputKey((k) => k + 1);
@@ -40,6 +41,10 @@ export default function UploadForm({ onUpload }: Props) {
           <input aria-label={t("upload.name")} value={name} onChange={(e) => setName(e.target.value.toUpperCase())}
             placeholder="WCS01-WAC-ZZ-02-DR-S-0101" required />
           {nameError && <span className="field-error" role="alert">{nameError}</span>}
+        </label>
+        <label style={{ flex: 1 }}>
+          {t("upload.docTitle")}
+          <input aria-label={t("upload.docTitle")} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />
         </label>
         <label>
           {t("upload.file")}

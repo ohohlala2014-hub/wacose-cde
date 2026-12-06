@@ -76,6 +76,10 @@ impl T {
         self.call(Method::POST, path, Some(body), Some(cookie))
             .await
     }
+    pub async fn patch(&self, path: &str, body: Value, cookie: &str) -> Resp {
+        self.call(Method::PATCH, path, Some(body), Some(cookie))
+            .await
+    }
     pub async fn put(&self, path: &str, body: Value, cookie: &str) -> Resp {
         self.call(Method::PUT, path, Some(body), Some(cookie)).await
     }

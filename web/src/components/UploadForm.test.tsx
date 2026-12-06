@@ -15,6 +15,6 @@ describe("UploadForm", () => {
     fireEvent.change(screen.getByLabelText("File"), { target: { files: [new File(["x"], "Bản vẽ.pdf")] } });
     fireEvent.submit(screen.getByText("Tải lên").closest("form")!);
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("không hợp lệ"));
-    expect(onUpload).toHaveBeenCalledWith("WCS01-WAC-ZZ-02-DR-S-12", expect.any(File));
+    expect(onUpload).toHaveBeenCalledWith("WCS01-WAC-ZZ-02-DR-S-12", expect.any(File), "");
   });
 });

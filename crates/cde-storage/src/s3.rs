@@ -120,6 +120,25 @@ impl ObjectStore for S3Store {
         Url::parse(req.uri()).map_err(err)
     }
 
+    async fn presign_view(
+        &self,
+        key: &str,
+        content_type: &str,
+        ttl: Duration,
+    ) -> Result<Url, StorageError> {
+        let req = self
+            .presign_client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .response_content_disposition("inline")
+            .response_content_type(content_type)
+            .presigned(presign_cfg(ttl)?)
+            .await
+            .map_err(err)?;
+        Url::parse(req.uri()).map_err(err)
+    }
+
     async fn head(&self, key: &str) -> Result<Option<ObjectMeta>, StorageError> {
         match self
             .client

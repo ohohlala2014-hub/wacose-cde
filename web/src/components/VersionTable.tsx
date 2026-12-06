@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { ApiError, can, type DocState, type Role, type Version } from "../api";
+import { ApiError, can, type DocState, type Member, type Role, type Version } from "../api";
 import { useT } from "../i18n";
+import { PUBLISH_CODES, SHARE_CODES } from "./codes";
+import ReviewRequest from "./ReviewRequest";
 import StateBadge from "./StateBadge";
 
 type Props = {
@@ -8,12 +10,12 @@ type Props = {
   role?: Role;
   downloadUrl: (id: string) => string;
   onTransition: (versionId: string, to: DocState, suitability: string) => Promise<void>;
+  onView?: (version: Version) => void;
+  members?: Member[];
+  onRequestReview?: (versionId: string, to: DocState, suitability: string, reviewerId: string, message: string) => Promise<void>;
 };
 
-const SHARE_CODES = ["S1", "S2", "S3", "S4"];
-const PUBLISH_CODES = [1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => [`A${n}`]).concat([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `B${n}`));
-
-export default function VersionTable({ versions, role, downloadUrl, onTransition }: Props) {
+export default function VersionTable({ versions, role, downloadUrl, onTransition, onView, members, onRequestReview }: Props) {
   const { t } = useT();
   const [code, setCode] = useState("S2");
   const [error, setError] = useState("");
@@ -58,6 +60,13 @@ export default function VersionTable({ versions, role, downloadUrl, onTransition
       <h4>{t("versions.title")}</h4>
       {actions}
       {error && <div className="field-error">{error}</div>}
+      {latest && onRequestReview && members && can.upload(role) && (latest.state === "wip" || latest.state === "shared") && (
+        <details>
+          <summary style={{ cursor: "pointer", color: "var(--navy)" }}>{t("review.request")}</summary>
+          <ReviewRequest key={latest.id} version={latest} members={members}
+            onSubmit={(to, s, r, m) => onRequestReview(latest.id, to, s, r, m)} />
+        </details>
+      )}
       <table>
         <thead>
           <tr><th>{t("docs.revision")}</th><th>{t("docs.state")}</th><th>{t("docs.suitability")}</th><th>{t("versions.file")}</th><th>{t("versions.by")}</th><th /></tr>
@@ -70,7 +79,10 @@ export default function VersionTable({ versions, role, downloadUrl, onTransition
               <td>{v.suitability}</td>
               <td>{v.original_filename}</td>
               <td>{new Date(v.ready_at).toLocaleString()}</td>
-              <td><a href={downloadUrl(v.id)}>{t("versions.download")}</a></td>
+              <td style={{ whiteSpace: "nowrap" }}>
+                {onView && <button className="secondary" style={{ marginRight: 8 }} onClick={() => onView(v)}>{t("versions.view")}</button>}
+                <a href={downloadUrl(v.id)}>{t("versions.download")}</a>
+              </td>
             </tr>
           ))}
         </tbody>
