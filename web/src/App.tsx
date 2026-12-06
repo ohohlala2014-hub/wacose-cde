@@ -5,6 +5,7 @@ import Header from "./components/Header";
 import Login from "./pages/Login";
 import Projects from "./pages/Projects";
 import ProjectPage from "./pages/ProjectPage";
+import { Me } from "./session";
 
 export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
@@ -14,6 +15,7 @@ export default function App() {
   if (user === undefined) return null;
   if (user === null) return <Login onLogin={setUser} />;
   return (
+    <Me.Provider value={user}>
     <BrowserRouter>
       <Header user={user} onLogout={() => api.logout().finally(() => setUser(null))} />
       <Routes>
@@ -22,5 +24,6 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </BrowserRouter>
+    </Me.Provider>
   );
 }

@@ -10,12 +10,13 @@ export default function DocumentTable({ docs, selected, onSelect }: Props) {
   return (
     <table>
       <thead>
-        <tr><th>{t("docs.name")}</th><th>{t("docs.revision")}</th><th>{t("docs.state")}</th><th>{t("docs.suitability")}</th><th>{t("docs.updated")}</th></tr>
+        <tr><th>{t("docs.name")}</th><th>{t("docs.title")}</th><th>{t("docs.revision")}</th><th>{t("docs.state")}</th><th>{t("docs.suitability")}</th><th>{t("docs.updated")}</th></tr>
       </thead>
       <tbody>
         {docs.map((d) => (
           <tr key={d.id} className="clickable" onClick={() => onSelect(d.id)} style={selected === d.id ? { background: "#eef3fb" } : {}}>
             <td style={{ fontFamily: "monospace" }}>{d.name}</td>
+            <td>{d.title}</td>
             <td>{d.revision}</td>
             <td><StateBadge state={d.state} /></td>
             <td>{d.suitability}</td>

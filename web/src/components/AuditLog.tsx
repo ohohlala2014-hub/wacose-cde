@@ -12,7 +12,14 @@ function describe(e: AuditEntry, t: (k: string) => string): string {
     case "member.set": return g.role ? t(`role.${str(g.role)}`) : "—";
     case "version.upload": return `${str(g.filename)} · ${str(g.revision)}`;
     case "version.transition":
-      return `${t(`state.${str(g.from)}`)} → ${t(`state.${str(g.to)}`)} · ${str(g.revision)} · ${str(g.suitability)}`;
+      return `${g.from ? `${t(`state.${str(g.from)}`)} → ` : "→ "}${t(`state.${str(g.to)}`)} · ${str(g.revision)} · ${str(g.suitability)}`;
+    case "review.request": return `→ ${t(`state.${str(g.to)}`)}`;
+    case "review.approve":
+    case "review.reject": return str(g.comment);
+    case "transmittal.create": return `TR-${String(g.number ?? "").padStart(4, "0")} · ${str(g.subject)}`;
+    case "transmittal.acknowledge": return `TR-${String(g.number ?? "").padStart(4, "0")}`;
+    case "issue.create": return `#${String(g.number ?? "")} · ${str(g.title)}`;
+    case "issue.update": return `#${String(g.number ?? "")} · ${t(`issue.status.${str(g.status)}`)}`;
     default: return "";
   }
 }
